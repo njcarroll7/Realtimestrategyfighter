@@ -13,9 +13,9 @@ let look = { ends: 0 };   // win and knockout poses
 const foeName = run => run.floor === FLOORS.length - 1 ? 'Kuroshin' : run.elite ? 'Void Elite' : 'Void Echo';
 const nameOf = i => g.names[i];
 const icon = (k, size = '') => `<img class="ico ${size}" src="img/move-${k}.webp" alt="">`;
-const moveText = k => {
+const moveText = (k, dmg, reach) => {
   const m = MOVES[k], parts = [];
-  if (m.reach) parts.push(`${m.dmg} damage, reach ${m.reach}`);
+  if (m.reach) parts.push(`${dmg} damage, reach ${reach}`);
   parts.push(`super counter against ${MOVES[m.superOn].name}`);
   return `${m.name}: ${parts.join(', ')}`;
 };
@@ -174,8 +174,10 @@ function drawHud(shown = g.f) {
     const f = shown[i], part = 100 * f.hp / f.max;
     $('hp' + i).textContent = f.hp;
     $('bar' + i).style.width = $('ghost' + i).style.width = part + '%';
-    $('note' + i).textContent = g.f[i].charged ? 'Powered up' : g.notes[i];
-    $('note' + i).classList.toggle('lit', g.f[i].charged);
+    // what your next hit gets on top: the power-up after a stop, and Momentum Snowball's hits in a row
+    const s = g.f[i], mods = g.mods[i], streak = mods.streak * s.streak, plus = (s.charged ? BLOCK_BONUS + mods.blockBonus : 0) + streak;
+    $('note' + i).textContent = s.charged ? `Power +${plus}` : streak ? `Streak +${plus}` : g.notes[i];
+    $('note' + i).classList.toggle('lit', plus > 0);
   }
 }
 function setupHud() {
@@ -271,10 +273,18 @@ function hintText() {
   const reach = gap <= 1 ? 'every attack reaches' : gap <= 2 ? (jab === 2 ? 'Kick and Jab reach' : 'only Kick reaches') : 'nothing reaches yet';
   return `${who}${who ? 'beat' : 'Beat'} ${plan.length + 1}. If they stand still, you are ${gap} apart: ${reach}.`;
 }
-$('pad').innerHTML = KEYS.map((k, i) => {
-  const m = MOVES[k];
-  return `<button data-k="${k}" aria-label="${moveText(k)}. Key ${i + 1}">${icon(k, 'l')}<span><b>${m.name}</b><small>${m.reach ? `${m.dmg} dmg · reach ${m.reach}` : m.step ? (m.step > 0 ? 'Move closer' : 'Once a round') : 'Stops ' + [...m.stops].map(s => MOVES[s].name).join(', ')}</small><small class="sup">Super vs ${MOVES[m.superOn].name}</small></span></button>`;
-}).join('');
+/* The move buttons, with this fight's upgrades counted in. Changed numbers are gold. */
+function drawPad() {
+  const mods = g.mods[g.side];
+  $('pad').innerHTML = KEYS.map((k, i) => {
+    const m = MOVES[k], more = m.reach ? mods.bonus[k] || 0 : 0, dmg = m.dmg + more, reach = reachOf(k, mods), far = reach > m.reach;
+    const stop = !m.reach && m.stops && mods.blockBonus ? BLOCK_BONUS + mods.blockBonus : 0;
+    const lit = (text, on) => on ? `<mark>${text}</mark>` : text;
+    const line = m.reach ? `${lit(dmg + ' dmg', more)} · ${lit('reach ' + reach, far)}` : m.step ? (m.step > 0 ? 'Move closer' : 'Once a round') : 'Stops ' + [...m.stops].map(s => MOVES[s].name).join(', ');
+    const news = [more && (far ? `+${more}` : `+${more} dmg`), far && `reach ${reach}`, stop && `stop +${stop}`].filter(Boolean).join(' · ');
+    return `<button data-k="${k}" aria-label="${moveText(k, dmg, reach)}${stop ? `, a stop adds ${stop} damage to your next beat` : ''}. Key ${i + 1}">${icon(k, 'l')}<span><b>${m.name}</b><small>${line}</small>${news ? `<small class="news ${stop ? 'always' : ''}">${news}</small>` : ''}<small class="sup">Super vs ${MOVES[m.superOn].name}</small></span></button>`;
+  }).join('');
+}
 
 /* ---------- Playing a fight ---------- */
 function startFight(set) {
@@ -287,7 +297,7 @@ function openFight() {
   screen = 'fight'; $('screen').hidden = true; $('screen').innerHTML = ''; $('hud').hidden = $('panel').hidden = false; $('talk').hidden = true;
   document.body.className = 'fighting';
   [...arenaPictures(g.arena), ...g.ids.flatMap(fighterPictures), 'fx-hit_flash', 'fx-punch_trail', 'fx-kick_trail', 'fx-grab_swirl', 'fx-knockout_ring', 'word-ko'].forEach(picture);
-  setupHud(); drawPanel();
+  setupHud(); drawPad(); drawPanel();
 }
 function newRound() {
   g.round++; g.phase = 'plan'; g.now = -1; g.side = 0; g.plans = [[], []]; g.shown = [];
@@ -398,6 +408,7 @@ function afterRunFight(won) {
   if (run.phase === 'won') { saveRun(null); return resultScreen(true, 'You cleared all 7 floors', `Kazen stands with ${run.hp} of ${run.max} health.`, [['Run again', () => continueRun(newRun())], ['Main menu', titleScreen]], run); }
   saveRun(run); continueRun(run);
 }
+const ownedList = run => run.ups.length ? `<ul class="ups">${[...new Set(run.ups)].map(u => { const c = countUp(run, u); return `<li><img src="img/up-${u}.webp" alt=""><span><b>${UPGRADES[u].name}${c > 1 ? ` ×${c}` : ''}</b>${UPGRADES[u].text}${c > 1 ? ', each' : ''}</span></li>`; }).join('')}</ul>` : '';
 const owned = run => { const n = {}; run.ups.forEach(u => n[u] = (n[u] || 0) + 1); return run.ups.length ? `<div class="owned" aria-label="Your upgrades">${Object.entries(n).map(([u, c]) => `<span title="${UPGRADES[u].name}: ${UPGRADES[u].text}"><img src="img/up-${u}.webp" alt="${UPGRADES[u].name}">${c > 1 ? `<b>${c}</b>` : ''}</span>`).join('')}</div>` : ''; };
 const healthLine = run => `<div class="heart"><span>Health ${run.hp} of ${run.max}</span><div class="bar"><i style="width:${100 * run.hp / run.max}%"></i></div></div>`;
 let offer = null; // the three upgrades on show, kept so that a reload cannot redraw them
@@ -500,7 +511,7 @@ function helpScreen(next) {
 $('menuBtn').onclick = () => {
   fx.tap();
   if (!$('modal').hidden) return;
-  dialog(`<h2>Menu</h2>${g.mode === 'run' ? owned(g.run) + '<p>Your run is saved at the start of this floor.</p>' : ''}<div class="low"><button data-go="fx"></button><button data-go="music"></button></div>`,
+  dialog(`<h2>Menu</h2>${g.mode === 'run' ? ownedList(g.run) + '<p>Your run is saved at the start of this floor.</p>' : ''}<div class="low"><button data-go="fx"></button><button data-go="music"></button></div>`,
     [['Back to the fight', closeModal], ['How to play', () => { closeModal(); helpScreen(); }], ['Main menu', () => { closeModal(); titleScreen(); }]]);
   soundLabels(); $('modal').querySelectorAll('[data-go]').forEach(b => b.onclick = () => toggle(b.dataset.go));
 };

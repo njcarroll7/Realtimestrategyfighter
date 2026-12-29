@@ -60,6 +60,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 #pad button span { display: grid; gap: 2px; text-align: center; }
 #pad b { font-size: 15px; white-space: nowrap; }
 #pad small { display: none; font-size: 13px; font-weight: 500; color: var(--soft); }
+#pad small.news { display: block; font-weight: 700; color: #ffe27a; white-space: nowrap; letter-spacing: -.03em; } #pad mark { background: none; color: #ffe27a; font-weight: 700; }
 .ico.l { width: 34px; height: 34px; }
 #acts { display: grid; grid-template-columns: auto auto auto 1fr; gap: 6px; } #acts button { padding-inline: 10px; }
 #go { font: 800 20px/1 Cinzel, Georgia, serif; }
@@ -80,7 +81,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   .who img { width: 62px; height: 62px; } .bar { height: 17px; } .who b { font-size: 19px; }
 }
 @media (min-width: 1000px) and (min-height: 600px) {
-  #pad small { display: block; } #pad button { min-height: 104px; } .ico.l { width: 40px; height: 40px; }
+  #pad small, #pad small.news.always { display: block; } #pad small.news { display: none; } #pad button { min-height: 104px; } .ico.l { width: 40px; height: 40px; }
   .slot { min-height: 54px; } .slot .ico { width: 30px; height: 30px; }
 }
 @media (max-height: 480px) and (min-width: 560px) {
@@ -149,3 +150,6 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .chain span { display: flex; align-items: center; gap: 4px; font-weight: 700; } .chain i { font-style: normal; font-size: 14px; color: #ff9a90; } .chain .again { color: var(--soft); font-weight: 500; }
 .fine { font-size: 14px; color: var(--soft); }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+/* the upgrades you own, in the menu */
+.ups { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; text-align: left; max-height: max(96px, min(46vh, 100vh - 330px)); overflow-y: auto; }
+.ups li { display: grid; grid-template-columns: 40px 1fr; gap: 10px; align-items: center; } .ups img { width: 40px; height: 40px; } .ups span { display: grid; font-size: 15px; line-height: 1.25; } .ups b { color: #ffe27a; }
