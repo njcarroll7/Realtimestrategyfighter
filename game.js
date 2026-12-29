@@ -104,15 +104,23 @@ function frame(now) {
   if (dim > 0.01) { pen.fillStyle = `rgba(10,4,24,${dim})`; pen.fillRect(0, 0, view.w, view.h); }
   // where your plan will take you
   const both = [poseOf(0, now), poseOf(1, now)];
+  let cue = null;
   if (!act && g.phase === 'plan' && g.plans[g.side].length) {
     const plan = g.plans[g.side], ghost = { id: g.ids[g.side], flip: g.side === 1, pose: 'idle', alpha: 0.35 };
-    let x = plannedX(), t = pv ? Math.max(0, (now - pv.start) / (calm ? 700 : 480)) : 0;
-    const n = pv ? pv.from + Math.floor(t) : 0;
-    if (pv && n >= plan.length) pv = null;
-    if (pv) { // the preview: your own fighter fades and a shadow acts out the moves
-      t %= 1; x = plannedX(n) + (plannedX(n + 1) - plannedX(n)) * ease(t * 2);
-      if (MOVES[plan[n]].reach) x += (g.side ? -1 : 1) * 0.2 * Math.sin(t * Math.PI);
-      if (t < 0.85) ghost.pose = plan[n];
+    let x = plannedX();
+    const beat = pv && previewBeat(now);
+    if (!beat) pv = null;
+    else { // the preview: your own fighter fades and a shadow acts out the moves
+      const { n, age, ms } = beat, k = plan[n], foe = both[1 - g.side], dir = g.side ? -1 : 1;
+      x = plannedX(n) + (plannedX(n + 1) - plannedX(n)) * ease(age / 240);
+      if (age < ms * 0.85) ghost.pose = k;
+      if (MOVES[k].reach) {
+        const near = inReach(n), me = (x - 4) * 55 - dir * 22.5, apart = Math.abs(foe.x - me), tip = strikeTip(ghost.id, k);
+        const lunge = near ? Math.max(-34, Math.min(75, apart - tip - 4)) : Math.max(-34, Math.min(14, apart - tip - 48)); // a miss stops clearly short
+        x += dir * lunge / 55 * ease((age - 60) / (CONTACT - 60)) * (1 - ease((age - ms * 0.72) / 180));
+        cue = { near, age, ms, x: near ? foe.x - dir * 6 : me + dir * (tip + lunge), up: tipHeight(ghost.id, k) };
+        if (near && age > CONTACT && age < CONTACT + 300) { foe.charged = true; foe.color = GOLD; }
+      }
       ghost.alpha = 0.85; both[g.side].alpha = 0.25;
     }
     ghost.x = (x - 4) * 55 + (g.side ? 22.5 : -22.5);
@@ -121,6 +129,7 @@ function frame(now) {
   if (!act && look.fall) for (const i of [0, 1]) if (both[i].pose === 'ko') both[i].x -= (i ? -1 : 1) * 40;
   const front = act ? (act.r.dmg[1] > act.r.dmg[0] ? 1 : 0) : g.f[0].hp <= 0 ? 0 : 1;
   drawFighter(both[1 - front]); drawFighter(both[front]);
+  if (cue) drawCue(cue);
   drawEffects(dt);
 }
 addEventListener('resize', () => { sizeCanvas(); cam.ready = false; });
@@ -179,6 +188,53 @@ function setupHud() {
 }
 let pv = null; // the preview being played: { from: first move, start: time }
 const preview = from => { pv = { from, start: performance.now() }; };
+const CONTACT = 300, GOLD = '#ffd45e'; // ms into a previewed attack when the blow would land
+function previewBeat(now) {
+  let age = Math.max(0, now - pv.start);
+  for (let n = pv.from; n < g.plans[g.side].length; n++) {
+    const ms = (MOVES[g.plans[g.side][n]].reach ? 860 : 480) * (calm ? 1.4 : 1);
+    if (age < ms) return { n, age, ms };
+    age -= ms;
+  }
+  return null;
+}
+/* Would planned attack n reach the other fighter, if they stay where they are now? Never looks at their plan. */
+function inReach(n) {
+  const s = g.side, gap = Math.abs(plannedX(n + 1) - g.f[1 - s].x);
+  return gap <= reachOf(g.plans[s][n], g.mods[s]) + TOL;
+}
+/* How high the fist or foot is, read once from the picture: the middle of its front edge. */
+const tipUp = {};
+function tipHeight(id, k) {
+  const key = `${id}-${k}`, im = picture(key);
+  if (tipUp[key] || !ready(im)) return tipUp[key] || AT[k];
+  try {
+    const c = document.createElement('canvas'), w = c.width = im.naturalWidth, h = c.height = im.naturalHeight, p = c.getContext('2d');
+    p.drawImage(im, 0, 0);
+    const px = p.getImageData(0, 0, w, h).data, solid = (x, y) => px[(y * w + x) * 4 + 3] > 128;
+    let edge = w - 1, sum = 0, count = 0;
+    find: for (; edge > 0; edge--) for (let y = 0; y < h; y++) if (solid(edge, y)) break find;
+    for (let x = Math.max(0, edge - Math.round(w * 0.04)); x <= edge; x++) for (let y = 0; y < h; y++) if (solid(x, y)) { sum += y; count++; }
+    return tipUp[key] = Math.max(12, (1 - sum / count / h) * FIGHTERS[id].poses[k][2] * SPRITE_CM);
+  } catch { return tipUp[key] = AT[k]; } // the picture can't be read when the page is opened straight from a folder
+}
+/* In reach: a gold ring closes on the spot. Too far: a thin broken grey ring where the blow stops. */
+function drawCue({ near, age, ms, x, up }) {
+  const [px, py, k] = place(x, up), shut = calm ? 1 : ease((age - 90) / (CONTACT - 90));
+  if (age < 90) return;
+  const fade = Math.min(1, (ms - age) / 160), R = (near ? 15 + 45 * (1 - shut) : 13) * k, w = near ? 4 * k : 1.8 * k;
+  pen.save(); pen.globalAlpha = fade * (near ? 1 : Math.min(1, (age - 90) / 120));
+  pen.beginPath(); pen.arc(px, py, R, 0, 7); if (!near) pen.setLineDash([5 * k, 4 * k]);
+  pen.lineWidth = w + 2.5 * k; pen.strokeStyle = 'rgba(18,10,34,.8)'; pen.stroke();
+  pen.lineWidth = w; pen.strokeStyle = near ? GOLD : '#c3bdd2'; pen.stroke();
+  if (age >= CONTACT || !near) {
+    const size = Math.max(near ? 19 : 16, (near ? 13 : 11) * k), text = near ? 'In reach' : 'Too far';
+    pen.setLineDash([]); pen.font = `800 ${size}px Cinzel, Georgia, serif`; pen.textAlign = 'center'; pen.lineJoin = 'round';
+    const half = pen.measureText(text).width / 2 + 10, lx = Math.max(half, Math.min(view.w - half, px)), ly = Math.max(top0 + size, py - R - 7 * k);
+    pen.lineWidth = size * 0.25; pen.strokeStyle = '#120a22'; pen.strokeText(text, lx, ly); pen.fillStyle = near ? GOLD : '#dcd7e8'; pen.fillText(text, lx, ly);
+  }
+  pen.restore();
+}
 /* Where the first n planned moves take you, if the other fighter stands still. */
 function plannedX(n = BEATS) {
   const f = g.f.map(s => s.x), s = g.side;
@@ -196,7 +252,8 @@ function drawPanel() {
       const open = !planning || mine || (i === 1 && g.shown.includes(n));
       const cls = ['slot', k && open ? 'full' : '', g.now === n ? 'now' : '', g.now > n || (g.now === n && g.phase === 'done') ? 'past' : '', !mine && planning && open && k ? 'seen' : ''].join(' ');
       const inside = k && open ? icon(k) + `<em>${MOVES[k].name}</em>` : k || i !== side ? '<b>?</b>' : `<b>${n + 1}</b>`;
-      return mine && k ? `<button class="${cls}" data-slot="${n}" aria-label="Beat ${n + 1}: ${MOVES[k].name}. Take back from here">${inside}</button>` : `<div class="${cls}">${inside}</div>`;
+      const hits = mine && k && MOVES[k].reach ? inReach(n) : null;
+      return mine && k ? `<button class="${cls}" data-slot="${n}" aria-label="Beat ${n + 1}: ${MOVES[k].name}${hits === null ? '' : hits ? ', in reach' : ', too far'}. Take back from here">${inside}${hits === null ? '' : `<i class="cue ${hits ? 'near' : 'far'}"></i>`}</button>` : `<div class="${cls}">${inside}</div>`;
     }).join('');
   }
   const plan = g.plans[side], full = plan.length >= BEATS;
@@ -436,7 +493,7 @@ function helpScreen(next) {
     <h3>Super counters do 20</h3><p>Every move has one move it crushes. If yours is the right answer, you do 20 damage and take none.</p>
     <div class="chain">${loop(['J', 'T', 'G', 'K', 'C'])}</div><div class="chain">${loop(['F', 'B', 'S'])}</div>
     <h3>Distance matters</h3><p>Jab, Sweep and Grab reach 1 space. Kick reaches 2. Steps happen before attacks land. You can step back once a round.</p>
-    <h3>Good to know</h3><ul><li>Guard stops Jab, Duck stops Sweep and Grab, and Step in stops Kick. Your next beat then does 6 more damage.</li><li>Jab also interrupts Kick, but it sails over Sweep.</li><li>Any other two attacks that both land hurt both fighters.</li><li>Each move you pick is acted out by a shadow. Press Preview to see the whole plan, as if the other fighter stood still.</li><li>In a run, some of the enemy's moves are shown to you. Plan around them.</li></ul>
+    <h3>Good to know</h3><ul><li>Guard stops Jab, Duck stops Sweep and Grab, and Step in stops Kick. Your next beat then does 6 more damage.</li><li>Jab also interrupts Kick, but it sails over Sweep.</li><li>Any other two attacks that both land hurt both fighters.</li><li>Each move you pick is acted out by a shadow. Press Preview to see the whole plan, as if the other fighter stood still. A gold ring means the attack is in reach, a broken grey ring means it is too far. They can still move, guard or counter.</li><li>In a run, some of the enemy's moves are shown to you. Plan around them.</li></ul>
     <p class="fine">Keyboard: 1 to 8 pick moves, Backspace takes one back, Enter fights. Music made with an AI music tool. Letters: Cinzel and Chakra Petch, SIL Open Font License.</p>`,
     [[next ? 'Got it, let me play' : 'Close', () => { closeModal(); next && next(); }]], true);
 }

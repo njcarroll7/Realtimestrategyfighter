@@ -43,6 +43,11 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .tag { font-weight: 700; font-size: 14px; align-self: center; color: var(--c); }
 .slot { min-height: 46px; padding: 2px; display: grid; place-items: center; align-content: center; background: #0f081d; border: 2px solid #44336a; border-radius: 6px; line-height: 1; color: var(--soft); }
 .slot em { font-style: normal; font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; letter-spacing: -.02em; }
+/* attack reach marks: gold target = in reach, grey cross = too far */
+.slot { position: relative; }
+.cue { position: absolute; top: -6px; right: -5px; width: 17px; height: 17px; border-radius: 50%; border: 2px solid #120a22; }
+.cue.near { background: radial-gradient(#120a22 0 2px, #ffd45e 2.7px 4px, #120a22 4.7px 5px, #ffd45e 5.7px); }
+.cue.far { background: linear-gradient(45deg, #0000 43%, #120a22 43% 57%, #0000 57%), linear-gradient(-45deg, #0000 43%, #120a22 43% 57%, #0000 57%), #a9a3b8; }
 .slot .ico { width: 25px; height: 25px; }
 .slot.full { background: color-mix(in srgb, var(--c) 30%, #0f081d); border-color: var(--c); }
 .slot.now { outline: 3px solid #fff; outline-offset: 0; }
